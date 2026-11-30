@@ -1,591 +1,585 @@
-// Ember Clash — every pixel is drawn in code on one canvas: the twilight
-// cliff arena, two original fighters (a fox and a wolf, drawn as vector
-// shapes with walk, punch, kick, block, hit and KO poses), the HUD with
-// health bars, timer, round pips and meters, and the title screen.
-import { FLOOR_Y, MAX_HP, MAX_METER, PHASE, VIEW_H, VIEW_W } from './config.js';
+// Ember Clash — everything the eye sees, drawn on one canvas.
+// The world module decides what happens; this module decides what it looks
+// like: a dusk cliff, two braziers, and two fighters drawn from code.
+import { VIEW_W, VIEW_H, GROUND_Y, FIGHTER_W, FIGHTER_H, MAX_HP, FIGHTERS } from './config.js';
+import { makeRng } from './random.js';
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+const skyStars = [];
+{
+  const rng = makeRng(20261129);
+  for (let i = 0; i < 70; i += 1) {
+    skyStars.push({ x: rng.range(0, VIEW_W), y: rng.range(0, 300), r: rng.range(0.6, 1.8), tw: rng.range(0, Math.PI * 2) });
+  }
 }
 
-export class Renderer {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+const ridgeFar = [];
+const ridgeNear = [];
+{
+  const rng = makeRng(777);
+  let x = -40;
+  while (x < VIEW_W + 80) {
+    ridgeFar.push({ x, y: rng.range(330, 420) });
+    x += rng.range(90, 180);
   }
-
-  resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = Math.floor(VIEW_W * dpr);
-    this.canvas.height = Math.floor(VIEW_H * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x = -40;
+  while (x < VIEW_W + 80) {
+    ridgeNear.push({ x, y: rng.range(430, 500) });
+    x += rng.range(70, 150);
   }
+}
 
-  draw(match, now) {
-    const ctx = this.ctx;
-    ctx.save();
-    if (match.shake > 0.3) {
-      ctx.translate((Math.random() - 0.5) * match.shake, (Math.random() - 0.5) * match.shake);
-    }
-    this.drawBackground(ctx, match, now);
-    this.drawProjectiles(ctx, match);
-    this.drawFighter(ctx, match.p2, match, now);
-    this.drawFighter(ctx, match.p1, match, now);
-    this.drawParticles(ctx, match);
-    ctx.restore();
-    this.drawHud(ctx, match);
-    if (match.phase === PHASE.TITLE) this.drawTitle(ctx, match, now);
-    else if (match.phase === PHASE.INTRO || match.phase === PHASE.ROUND_END) this.drawAnnounce(ctx, match, now);
-    else if (match.phase === PHASE.MATCH_END) this.drawMatchEnd(ctx, match, now);
-  }
+function limb(ctx, x1, y1, x2, y2, w, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
 
-  drawBackground(ctx, match, now) {
-    const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    sky.addColorStop(0, '#1b1033');
-    sky.addColorStop(0.45, '#57244a');
-    sky.addColorStop(0.72, '#c65a2e');
-    sky.addColorStop(1, '#2a1420');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+function flame(ctx, x, y, size, t, seed) {
+  const wob = Math.sin(t * 7 + seed) * size * 0.12;
+  const grad = ctx.createRadialGradient(x, y - size * 0.4, 2, x, y - size * 0.4, size);
+  grad.addColorStop(0, '#fff3b0');
+  grad.addColorStop(0.45, '#ffb347');
+  grad.addColorStop(1, 'rgba(230, 60, 10, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.55, y);
+  ctx.quadraticCurveTo(x - size * 0.7 + wob, y - size * 0.7, x + wob * 0.5, y - size * 1.15);
+  ctx.quadraticCurveTo(x + size * 0.6 + wob, y - size * 0.6, x + size * 0.55, y);
+  ctx.closePath();
+  ctx.fill();
+}
 
-    // Moon and its glow.
-    ctx.save();
-    ctx.fillStyle = '#ffeecf';
-    ctx.shadowColor = '#ffdf9e';
-    ctx.shadowBlur = 60;
+function drawBackground(ctx, match, t) {
+  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  sky.addColorStop(0, '#241239');
+  sky.addColorStop(0.45, '#5b2350');
+  sky.addColorStop(0.75, '#c65a2e');
+  sky.addColorStop(1, '#2a1608');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  for (const s of skyStars) {
+    const a = 0.35 + 0.4 * Math.abs(Math.sin(t * 0.8 + s.tw));
+    ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(1060, 130, 52, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = 'rgba(255, 220, 160, 0.25)';
-    ctx.beginPath();
-    ctx.arc(1042, 118, 10, 0, Math.PI * 2);
-    ctx.arc(1078, 146, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Distant ridges.
-    ctx.fillStyle = '#3a1d4d';
-    ctx.beginPath();
-    ctx.moveTo(0, 470);
-    ctx.lineTo(180, 330); ctx.lineTo(360, 440); ctx.lineTo(560, 300);
-    ctx.lineTo(760, 450); ctx.lineTo(960, 330); ctx.lineTo(1140, 440);
-    ctx.lineTo(1280, 360); ctx.lineTo(1280, 720); ctx.lineTo(0, 720);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#2a1538';
-    ctx.beginPath();
-    ctx.moveTo(0, 520);
-    ctx.lineTo(220, 410); ctx.lineTo(470, 510); ctx.lineTo(700, 400);
-    ctx.lineTo(940, 510); ctx.lineTo(1160, 420); ctx.lineTo(1280, 480);
-    ctx.lineTo(1280, 720); ctx.lineTo(0, 720);
-    ctx.closePath();
-    ctx.fill();
-
-    // Stone floor with a glowing ember seam.
-    const floor = ctx.createLinearGradient(0, FLOOR_Y, 0, VIEW_H);
-    floor.addColorStop(0, '#4a3448');
-    floor.addColorStop(1, '#241626');
-    ctx.fillStyle = floor;
-    ctx.fillRect(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y);
-    ctx.fillStyle = '#5d4258';
-    ctx.fillRect(0, FLOOR_Y, VIEW_W, 6);
-    ctx.fillStyle = '#ff7a2f';
-    ctx.fillRect(0, FLOOR_Y + 6, VIEW_W, 2);
-    ctx.fillStyle = 'rgba(255, 122, 47, 0.16)';
-    ctx.fillRect(0, FLOOR_Y + 8, VIEW_W, 10);
-    // Flagstones.
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
-    ctx.lineWidth = 2;
-    for (let x = 90; x < VIEW_W; x += 170) {
-      ctx.beginPath();
-      ctx.moveTo(x, FLOOR_Y + 12);
-      ctx.lineTo(x - 24, VIEW_H);
-      ctx.stroke();
-    }
-
-    // Braziers at both ends, flames flickering with the clock.
-    this.drawBrazier(ctx, 84, now);
-    this.drawBrazier(ctx, VIEW_W - 84, now);
   }
 
-  drawBrazier(ctx, x, now) {
-    ctx.fillStyle = '#2c2130';
-    ctx.fillRect(x - 26, FLOOR_Y - 34, 52, 34);
-    ctx.fillStyle = '#6b4a35';
-    ctx.fillRect(x - 32, FLOOR_Y - 42, 64, 10);
-    const flick = Math.sin(now * 9 + x) * 4 + Math.sin(now * 23 + x * 2) * 2;
-    ctx.save();
-    ctx.shadowColor = '#ff9a3c';
-    ctx.shadowBlur = 26;
-    ctx.fillStyle = '#ff9a3c';
+  // The low moon, half-hidden by dusk.
+  const moon = ctx.createRadialGradient(1010, 130, 10, 1010, 130, 90);
+  moon.addColorStop(0, 'rgba(255, 240, 200, 0.95)');
+  moon.addColorStop(0.5, 'rgba(255, 220, 160, 0.55)');
+  moon.addColorStop(1, 'rgba(255, 220, 160, 0)');
+  ctx.fillStyle = moon;
+  ctx.beginPath();
+  ctx.arc(1010, 130, 90, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffeec2';
+  ctx.beginPath();
+  ctx.arc(1010, 130, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(220, 190, 140, 0.7)';
+  ctx.beginPath();
+  ctx.arc(995, 118, 9, 0, Math.PI * 2);
+  ctx.arc(1024, 142, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#3a2050';
+  ctx.beginPath();
+  ctx.moveTo(0, 470);
+  for (const p of ridgeFar) ctx.lineTo(p.x, p.y);
+  ctx.lineTo(VIEW_W, 470);
+  ctx.lineTo(VIEW_W, VIEW_H);
+  ctx.lineTo(0, VIEW_H);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#2a1535';
+  ctx.beginPath();
+  ctx.moveTo(0, 540);
+  for (const p of ridgeNear) ctx.lineTo(p.x, p.y);
+  ctx.lineTo(VIEW_W, 540);
+  ctx.lineTo(VIEW_W, VIEW_H);
+  ctx.lineTo(0, VIEW_H);
+  ctx.closePath();
+  ctx.fill();
+
+  // The cliff floor.
+  const ground = ctx.createLinearGradient(0, GROUND_Y - 6, 0, VIEW_H);
+  ground.addColorStop(0, '#4a2c17');
+  ground.addColorStop(0.25, '#33200f');
+  ground.addColorStop(1, '#160b04');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, GROUND_Y, VIEW_W, VIEW_H - GROUND_Y);
+  ctx.fillStyle = '#6b4a26';
+  ctx.fillRect(0, GROUND_Y - 4, VIEW_W, 5);
+  ctx.fillStyle = 'rgba(255, 150, 60, 0.25)';
+  ctx.fillRect(0, GROUND_Y - 4, VIEW_W, 2);
+
+  // Grass tufts and pebbles, seeded so they never move.
+  const rng = makeRng(4242);
+  ctx.strokeStyle = 'rgba(120, 90, 50, 0.8)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 26; i += 1) {
+    const gx = rng.range(30, VIEW_W - 30);
+    const gy = rng.range(GROUND_Y + 14, VIEW_H - 12);
     ctx.beginPath();
-    ctx.moveTo(x - 16, FLOOR_Y - 42);
-    ctx.quadraticCurveTo(x - 20, FLOOR_Y - 78 + flick, x, FLOOR_Y - 92 + flick);
-    ctx.quadraticCurveTo(x + 20, FLOOR_Y - 78 + flick, x + 16, FLOOR_Y - 42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ffd23f';
-    ctx.beginPath();
-    ctx.moveTo(x - 8, FLOOR_Y - 42);
-    ctx.quadraticCurveTo(x - 10, FLOOR_Y - 62 + flick, x, FLOOR_Y - 70 + flick);
-    ctx.quadraticCurveTo(x + 10, FLOOR_Y - 62 + flick, x + 8, FLOOR_Y - 42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx - 4, gy - 9);
+    ctx.moveTo(gx + 3, gy);
+    ctx.lineTo(gx + 6, gy - 8);
+    ctx.stroke();
   }
 
-  drawProjectiles(ctx, match) {
-    for (const p of match.projectiles) {
-      ctx.save();
-      ctx.shadowColor = p.from.def.accent;
-      ctx.shadowBlur = 24;
-      ctx.fillStyle = p.from.def.accent;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
+  drawBrazier(ctx, 110, GROUND_Y, t, 1);
+  drawBrazier(ctx, VIEW_W - 110, GROUND_Y, t, 2.4);
+}
 
-  drawParticles(ctx, match) {
-    for (const p of match.particles) {
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
+function drawBrazier(ctx, x, groundY, t, seed) {
+  ctx.fillStyle = '#1d1208';
+  ctx.fillRect(x - 26, groundY - 66, 52, 66);
+  ctx.fillStyle = '#3d2a16';
+  ctx.fillRect(x - 30, groundY - 72, 60, 10);
+  ctx.fillStyle = '#54371c';
+  ctx.beginPath();
+  ctx.moveTo(x - 34, groundY - 70);
+  ctx.lineTo(x + 34, groundY - 70);
+  ctx.lineTo(x + 24, groundY - 46);
+  ctx.lineTo(x - 24, groundY - 46);
+  ctx.closePath();
+  ctx.fill();
+  flame(ctx, x, groundY - 66, 34, t, seed);
+  flame(ctx, x - 8, groundY - 66, 22, t, seed + 1.7);
+  flame(ctx, x + 9, groundY - 66, 20, t, seed + 3.1);
+  const glow = ctx.createRadialGradient(x, groundY - 80, 4, x, groundY - 80, 120);
+  glow.addColorStop(0, 'rgba(255, 150, 50, 0.20)');
+  glow.addColorStop(1, 'rgba(255, 150, 50, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, groundY - 80, 120, 0, Math.PI * 2);
+  ctx.fill();
+}
 
-  drawFighter(ctx, f, match, now) {
-    const { def } = f;
-    const dir = f.facing;
-    const bob = f.state === 'idle' ? Math.sin(now * 2.4 + (f === match.p1 ? 0 : 2)) * 2 : 0;
-    const groundY = f.y;
-    ctx.save();
-    ctx.translate(f.x, groundY + bob * (f.onGround ? 1 : 0));
-    ctx.scale(dir, 1);
-
-    // Shadow.
+function drawFighter(ctx, f, t) {
+  const spec = FIGHTERS[f.side];
+  const bob = f.state === 'idle' ? Math.sin(t * 2.4 + (f.side === 'p1' ? 0 : 2)) * 2 : 0;
+  ctx.save();
+  ctx.translate(f.x, f.y);
+  if (f.state === 'ko') {
+    // Down on the cliff, on his back, one arm thrown out.
+    ctx.translate(0, -14);
+    ctx.rotate(f.facing * 0.12);
+    ctx.scale(f.facing, 1);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(0, 2, 44, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(6, 12, 58, 8, 0, 0, Math.PI * 2);
     ctx.fill();
+    limb(ctx, -30, -8, 34, -4, 20, spec.furDark);
+    limb(ctx, -34, -6, -52, 6, 13, spec.fur);
+    limb(ctx, 30, -6, 52, 2, 13, spec.fur);
+    ctx.fillStyle = spec.fur;
+    ctx.beginPath();
+    ctx.arc(52, -10, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = spec.belly;
+    ctx.beginPath();
+    ctx.arc(54, -6, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
 
-    if (f.state === 'ko') {
-      this.drawKoBody(ctx, f);
-      ctx.restore();
-      return;
-    }
+  ctx.scale(f.facing, 1);
+  const lean = f.state === 'hit' ? -0.22 : f.state === 'punch' || f.state === 'kick' ? 0.14 : f.state === 'block' ? -0.08 : 0;
+  ctx.rotate(lean);
 
-    const flash = f.flash > 0;
-    const bodyColor = flash ? '#ffffff' : def.body;
-    const darkColor = flash ? '#ffe9e9' : def.dark;
-    const walkSwing = f.state === 'walk' ? Math.sin(f.walkCycle) * 10 : 0;
-    const crouch = f.state === 'block' ? 8 : 0;
-    const lean = f.state === 'hit' ? -8 : f.state === 'attack' ? 6 : 0;
+  // Shadow.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 42, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-    // Tail.
-    ctx.strokeStyle = darkColor;
-    ctx.lineWidth = 11;
+  const hipY = -58 + bob * 0.4;
+  const chestY = -96 + bob;
+  const headY = -112 + bob;
+
+  // Tail: a fox brush for Kira, a wolf brush for Nokk.
+  ctx.strokeStyle = spec.fur;
+  ctx.lineWidth = f.side === 'p1' ? 13 : 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-16, hipY + 6);
+  const wag = Math.sin(t * 3 + (f.side === 'p1' ? 1 : 0)) * 6;
+  ctx.quadraticCurveTo(-44, hipY - 6 + wag, -52, hipY - 34 + wag);
+  ctx.stroke();
+  ctx.strokeStyle = spec.belly;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(-44, hipY - 12 + wag);
+  ctx.quadraticCurveTo(-50, hipY - 22 + wag, -52, hipY - 34 + wag);
+  ctx.stroke();
+
+  // Legs.
+  const walkSwing = f.state === 'walk' ? Math.sin(f.walkPhase) * 16 : 0;
+  const airTuck = !f.grounded ? 14 : 0;
+  if (f.state === 'kick') {
+    // The striking leg drives straight out, the standing leg holds.
+    limb(ctx, -6, hipY, -14, -2, 13, spec.furDark);
+    limb(ctx, 6, hipY, 52, chestY + 22, 14, spec.fur);
+    ctx.fillStyle = spec.accent;
+    ctx.beginPath();
+    ctx.arc(56, chestY + 22, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    limb(ctx, -8, hipY, -14 + walkSwing, -2 - airTuck, 13, spec.furDark);
+    limb(ctx, 8, hipY, 16 - walkSwing, -2 - airTuck, 13, spec.fur);
+  }
+
+  // Torso with a belt and a pale chest.
+  ctx.fillStyle = spec.fur;
+  ctx.beginPath();
+  ctx.moveTo(-20, hipY);
+  ctx.quadraticCurveTo(-24, chestY + 8, -14, chestY);
+  ctx.lineTo(14, chestY);
+  ctx.quadraticCurveTo(24, chestY + 8, 20, hipY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = spec.belly;
+  ctx.beginPath();
+  ctx.ellipse(6, chestY + 14, 11, 18, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = spec.furDark;
+  ctx.fillRect(-21, hipY - 8, 42, 7);
+
+  // Back arm, tucked in guard.
+  limb(ctx, -10, chestY + 6, -24, chestY + 26, 10, spec.furDark);
+
+  // Front arm: the pose is the state.
+  if (f.state === 'punch') {
+    const reach = 46 + Math.sin(Math.min(1, f.stateTime / 0.06) * Math.PI * 0.5) * 6;
+    limb(ctx, 10, chestY + 6, reach, chestY + 2, 11, spec.fur);
+    ctx.fillStyle = spec.accent;
+    ctx.beginPath();
+    ctx.arc(reach + 4, chestY + 2, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (f.state === 'blast') {
+    limb(ctx, 10, chestY + 6, 48, chestY - 6, 11, spec.fur);
+    ctx.fillStyle = f.side === 'p1' ? '#ffb347' : '#9fd8ff';
+    ctx.beginPath();
+    ctx.arc(52, chestY - 6, 9, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (f.state === 'block') {
+    limb(ctx, 10, chestY + 6, 30, chestY + 12, 11, spec.fur);
+    limb(ctx, -8, chestY + 4, 26, chestY + 20, 10, spec.furDark);
+  } else if (f.state === 'win') {
+    limb(ctx, 10, chestY + 6, 34, chestY - 34, 11, spec.fur);
+    ctx.fillStyle = spec.accent;
+    ctx.beginPath();
+    ctx.arc(36, chestY - 38, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (f.state === 'hit') {
+    limb(ctx, 10, chestY + 6, 26, chestY + 30, 10, spec.fur);
+  } else {
+    const guardBob = Math.sin(t * 2.4 + (f.side === 'p1' ? 0 : 2)) * 2;
+    limb(ctx, 10, chestY + 6, 28, chestY + 16 + guardBob, 11, spec.fur);
+  }
+
+  // Head: ears, muzzle, eye. Kira's ears are tall fox ears; Nokk's are
+  // shorter wolf ears with a longer snout.
+  const earH = f.side === 'p1' ? 20 : 15;
+  ctx.fillStyle = spec.fur;
+  ctx.beginPath();
+  ctx.moveTo(-12, headY - 8);
+  ctx.lineTo(-8, headY - 8 - earH);
+  ctx.lineTo(-2, headY - 10);
+  ctx.closePath();
+  ctx.moveTo(6, headY - 10);
+  ctx.lineTo(12, headY - 8 - earH);
+  ctx.lineTo(16, headY - 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = spec.furDark;
+  ctx.beginPath();
+  ctx.moveTo(-9, headY - 10);
+  ctx.lineTo(-7, headY - 8 - earH + 5);
+  ctx.lineTo(-4, headY - 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(2, headY, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = spec.belly;
+  const snout = f.side === 'p1' ? 10 : 13;
+  ctx.beginPath();
+  ctx.ellipse(12, headY + 5, snout, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a1210';
+  ctx.beginPath();
+  ctx.arc(20, headY + 3, 3, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye: open and bright, or a squeezed-shut line when hit.
+  if (f.state === 'hit' || f.state === 'ko') {
+    ctx.strokeStyle = '#1a1210';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(2, headY - 4);
+    ctx.lineTo(10, headY - 4);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = f.side === 'p1' ? '#fff3b0' : '#dff1ff';
+    ctx.beginPath();
+    ctx.arc(7, headY - 4, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a1210';
+    ctx.beginPath();
+    ctx.arc(9, headY - 4, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // A brief white flash right after taking a hit, tight on the torso.
+  if (f.flash > 0) {
+    ctx.globalAlpha = Math.min(0.35, f.flash * 2.5);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, chestY + 4, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+function drawProjectiles(ctx, match) {
+  for (const p of match.projectiles) {
+    const isEmber = p.kind === 'ember';
+    const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
+    glow.addColorStop(0, isEmber ? 'rgba(255, 240, 170, 0.95)' : 'rgba(220, 240, 255, 0.95)');
+    glow.addColorStop(0.4, isEmber ? 'rgba(255, 140, 46, 0.7)' : 'rgba(127, 196, 255, 0.7)');
+    glow.addColorStop(1, 'rgba(255, 140, 46, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isEmber ? '#ff8c2e' : '#7fc4ff';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff8e0';
+    ctx.beginPath();
+    ctx.arc(p.x - 3, p.y - 3, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawSparks(ctx, match) {
+  for (const s of match.sparks) {
+    const a = Math.max(0, s.life / s.maxLife);
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = a;
+    ctx.lineWidth = s.size;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-16, -58);
-    const tailWave = Math.sin(now * 3 + (f === match.p1 ? 0 : 1.5)) * 8;
-    if (def.tail === 'fox') {
-      ctx.quadraticCurveTo(-44, -66 + tailWave, -52, -40 + tailWave);
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x - s.vx * 0.03, s.y - s.vy * 0.03);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawParticles(ctx, match) {
+  for (const p of match.particles) {
+    const a = Math.max(0, p.life / p.maxLife);
+    if (p.kind === 'dust') {
+      ctx.fillStyle = `rgba(180, 140, 100, ${(a * 0.5).toFixed(3)})`;
+    } else if (p.kind === 'ember') {
+      ctx.fillStyle = `rgba(255, 150, 60, ${a.toFixed(3)})`;
     } else {
-      ctx.quadraticCurveTo(-40, -84 + tailWave, -30, -96 + tailWave);
+      ctx.fillStyle = `rgba(160, 210, 255, ${a.toFixed(3)})`;
     }
-    ctx.stroke();
-    ctx.strokeStyle = def.light;
-    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(-38, -58 + tailWave * 0.4);
-    ctx.quadraticCurveTo(-48, -52 + tailWave, -52, -40 + tailWave);
-    ctx.stroke();
-
-    // Back leg, front leg.
-    ctx.strokeStyle = darkColor;
-    ctx.lineWidth = 13;
-    ctx.beginPath();
-    ctx.moveTo(-6, -52);
-    ctx.lineTo(-14 - walkSwing, 0);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(8, -52);
-    ctx.lineTo(16 + walkSwing, 0);
-    ctx.stroke();
-
-    // Torso.
-    ctx.fillStyle = bodyColor;
-    roundRect(ctx, -20, -104 + crouch, 42, 58, 14);
+    ctx.arc(p.x, p.y, p.size * a + 1, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = def.light;
-    roundRect(ctx, 2, -96 + crouch, 16, 40, 8);
-    ctx.fill();
-
-    // Head with ears.
-    ctx.fillStyle = bodyColor;
-    ctx.beginPath();
-    ctx.arc(8 + lean, -118 + crouch, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = bodyColor;
-    ctx.beginPath();
-    if (def.ear === 'fox') {
-      ctx.moveTo(-6 + lean, -132 + crouch);
-      ctx.lineTo(-2 + lean, -152 + crouch);
-      ctx.lineTo(6 + lean, -134 + crouch);
-      ctx.moveTo(14 + lean, -134 + crouch);
-      ctx.lineTo(22 + lean, -152 + crouch);
-      ctx.lineTo(28 + lean, -132 + crouch);
-    } else {
-      ctx.moveTo(-4 + lean, -130 + crouch);
-      ctx.lineTo(0 + lean, -146 + crouch);
-      ctx.lineTo(10 + lean, -132 + crouch);
-      ctx.moveTo(14 + lean, -132 + crouch);
-      ctx.lineTo(22 + lean, -146 + crouch);
-      ctx.lineTo(28 + lean, -130 + crouch);
-    }
-    ctx.fill();
-    // Muzzle + eye.
-    ctx.fillStyle = def.light;
-    ctx.beginPath();
-    ctx.ellipse(24 + lean, -112 + crouch, 9, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#14101a';
-    ctx.beginPath();
-    ctx.arc(14 + lean, -122 + crouch, 3.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#14101a';
-    ctx.beginPath();
-    ctx.arc(31 + lean, -113 + crouch, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Arms: pose depends on the fighter's state.
-    this.drawArms(ctx, f, bodyColor, darkColor, crouch, lean);
-    ctx.restore();
-
-    // Name tag above the fighter.
-    ctx.save();
-    ctx.font = 'bold 13px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    const label = `${def.name} · ${def.title}`;
-    const w = ctx.measureText(label).width + 16;
-    roundRect(ctx, f.x - w / 2, f.y - 168, w, 20, 10);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, f.x, f.y - 154);
-    ctx.restore();
   }
+}
 
-  drawArms(ctx, f, bodyColor, darkColor, crouch, lean) {
-    const { def } = f;
-    ctx.lineCap = 'round';
-    // Rear arm, tucked.
-    ctx.strokeStyle = darkColor;
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(-8, -88 + crouch);
-    ctx.lineTo(-20, -62 + crouch);
-    ctx.stroke();
+// A white ghost trails the health bar: damage just taken drains slowly,
+// so a heavy hit reads at a glance even after the bar has settled.
+const shownHp = { p1: MAX_HP, p2: MAX_HP };
 
-    // Front arm.
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 11;
-    const move = f.move;
-    const t = f.moveT || 0;
-    if (f.state === 'block') {
-      ctx.beginPath();
-      ctx.moveTo(8, -88 + crouch);
-      ctx.lineTo(30, -96 + crouch);
-      ctx.stroke();
-      ctx.strokeStyle = def.accent;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(34, -88 + crouch, 14, -1.2, 1.2);
-      ctx.stroke();
-      return;
-    }
-    if (f.state === 'attack' && move === 'punch') {
-      const ext = t < 0.07 ? (t / 0.07) * 34 : 34;
-      ctx.beginPath();
-      ctx.moveTo(10, -88 + crouch);
-      ctx.lineTo(10 + ext, -88 + crouch);
-      ctx.stroke();
-      ctx.fillStyle = def.light;
-      ctx.beginPath();
-      ctx.arc(12 + ext, -88 + crouch, 8, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-    if (f.state === 'attack' && move === 'kick') {
-      // Kick is a leg: draw the extended leg instead of the arm.
-      ctx.beginPath();
-      ctx.moveTo(10, -88 + crouch);
-      ctx.lineTo(24, -64 + crouch);
-      ctx.stroke();
-      const ext = t < 0.13 ? (t / 0.13) * 52 : 52;
-      ctx.strokeStyle = darkColor;
-      ctx.lineWidth = 13;
-      ctx.beginPath();
-      ctx.moveTo(8, -52);
-      ctx.lineTo(8 + ext, -72);
-      ctx.stroke();
-      ctx.fillStyle = def.light;
-      ctx.beginPath();
-      ctx.arc(10 + ext, -72, 8, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-    if (f.state === 'airAttack') {
-      ctx.beginPath();
-      ctx.moveTo(10, -88 + crouch);
-      ctx.lineTo(26, -70 + crouch);
-      ctx.stroke();
-      ctx.strokeStyle = darkColor;
-      ctx.lineWidth = 13;
-      ctx.beginPath();
-      ctx.moveTo(8, -52);
-      ctx.lineTo(52, -66);
-      ctx.stroke();
-      return;
-    }
-    if (f.state === 'attack' && move === 'blast') {
-      ctx.beginPath();
-      ctx.moveTo(10, -88 + crouch);
-      ctx.lineTo(30, -78 + crouch);
-      ctx.stroke();
-      ctx.save();
-      ctx.shadowColor = def.accent;
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = def.accent;
-      ctx.beginPath();
-      ctx.arc(38, -78 + crouch, 9 + Math.sin(performance.now() / 40) * 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-    // Guard pose.
-    ctx.beginPath();
-    ctx.moveTo(10, -88 + crouch);
-    ctx.lineTo(26, -78 + crouch);
-    ctx.stroke();
+function healthBar(ctx, x, y, w, hp, shown, facing, color) {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(x - 3, y - 3, w + 6, 22);
+  ctx.fillStyle = '#3a0d0d';
+  ctx.fillRect(x, y, w, 16);
+  const frac = Math.max(0, hp / MAX_HP);
+  const ghostFrac = Math.max(0, shown / MAX_HP);
+  const grad = ctx.createLinearGradient(x, y, x + w, y);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, '#ffd23e');
+  ctx.fillStyle = grad;
+  if (facing > 0) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fillRect(x + w * frac, y, w * Math.max(0, ghostFrac - frac), 16);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w * frac, 16);
+  } else {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fillRect(x + w * (1 - ghostFrac), y, w * Math.max(0, ghostFrac - frac), 16);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x + w * (1 - frac), y, w * frac, 16);
   }
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - 3, y - 3, w + 6, 22);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.fillRect(x, y, w, 5);
+}
 
-  drawKoBody(ctx, f) {
-    const { def } = f;
-    ctx.fillStyle = def.dark;
-    roundRect(ctx, -52, -22, 104, 24, 12);
-    ctx.fill();
-    ctx.fillStyle = def.body;
-    ctx.beginPath();
-    ctx.arc(52, -14, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = def.light;
-    ctx.beginPath();
-    ctx.arc(58, -10, 7, 0, Math.PI * 2);
-    ctx.fill();
-    // Dizzy stars.
-    ctx.fillStyle = '#ffd23f';
-    for (let i = 0; i < 3; i += 1) {
-      const a = (i / 3) * Math.PI * 2 + performance.now() / 500;
-      ctx.beginPath();
-      ctx.arc(52 + Math.cos(a) * 26, -34 + Math.sin(a) * 8, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  drawHud(ctx, match) {
-    const { p1, p2 } = match;
-    // Health bars.
-    this.drawHealthBar(ctx, 48, 34, 470, false, p1);
-    this.drawHealthBar(ctx, VIEW_W - 48 - 470, 34, 470, true, p2);
-
-    // Timer disc.
-    ctx.save();
-    ctx.fillStyle = '#14101a';
-    ctx.strokeStyle = '#ffd23f';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(VIEW_W / 2, 52, 34, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = match.timer <= 10 && match.phase === PHASE.FIGHT ? '#ff5a4e' : '#ffffff';
-    ctx.font = 'bold 30px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(Math.ceil(match.timer)), VIEW_W / 2, 54);
-    ctx.restore();
-
-    // Round pips under the timer.
-    for (let i = 0; i < 2; i += 1) {
-      ctx.fillStyle = p1.wins > i ? '#ffd23f' : 'rgba(255, 255, 255, 0.25)';
-      ctx.beginPath();
-      ctx.arc(VIEW_W / 2 - 52 - i * 18, 100, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = p2.wins > i ? '#7fe7ff' : 'rgba(255, 255, 255, 0.25)';
-      ctx.beginPath();
-      ctx.arc(VIEW_W / 2 + 52 + i * 18, 100, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Meter bars at the bottom corners.
-    this.drawMeter(ctx, 48, VIEW_H - 34, p1, false);
-    this.drawMeter(ctx, VIEW_W - 48 - 220, VIEW_H - 34, p2, true);
-
-    // Controls hint during the fight.
-    if (match.phase === PHASE.FIGHT) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('P1: A/D move · W jump · S block · F punch · G kick · H blast      P2: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; blast      P pause · R restart · M mute', VIEW_W / 2, VIEW_H - 8);
-    }
-  }
-
-  drawHealthBar(ctx, x, y, w, right, f) {
-    const hpFrac = Math.max(0, f.hpShown / MAX_HP);
-    const hpReal = Math.max(0, f.hp / MAX_HP);
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    roundRect(ctx, x - 4, y - 4, w + 8, 26, 6);
-    ctx.fill();
-    // Ghost (delayed) damage in pale red, real health on top.
-    ctx.fillStyle = '#e8e8e8';
-    const ghostX = right ? x + w * (1 - hpFrac) : x;
-    ctx.fillRect(ghostX, y, w * hpFrac, 18);
-    ctx.fillStyle = f.hp <= 25 ? '#ff5a4e' : '#ffd23f';
-    const realX = right ? x + w * (1 - hpReal) : x;
-    ctx.fillRect(realX, y, w * hpReal, 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 15px system-ui, sans-serif';
-    ctx.textAlign = right ? 'right' : 'left';
-    ctx.fillText(f.def.name, right ? x + w : x, y + 38);
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.fillText(f.def.title, right ? x + w : x, y + 54);
-    ctx.restore();
-  }
-
-  drawMeter(ctx, x, y, f, right) {
-    const frac = f.meter / MAX_METER;
-    const ready = f.meter >= MAX_METER;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    roundRect(ctx, x - 4, y - 4, 228, 16, 8);
-    ctx.fill();
-    ctx.fillStyle = ready ? f.def.accent : f.def.body;
-    const w = 220 * frac;
-    if (w > 0) {
-      const bx = right ? x + 220 - w : x;
-      ctx.fillRect(bx, y, w, 8);
-    }
-    ctx.fillStyle = '#ffffff';
+function meterBar(ctx, x, y, w, meter, facing) {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(x - 2, y - 2, w + 4, 10);
+  ctx.fillStyle = '#1c2438';
+  ctx.fillRect(x, y, w, 6);
+  const frac = Math.max(0, Math.min(1, meter / 100));
+  const full = frac >= 1;
+  ctx.fillStyle = full ? '#ffd23e' : '#ff8c2e';
+  if (facing > 0) ctx.fillRect(x, y, w * frac, 6);
+  else ctx.fillRect(x + w * (1 - frac), y, w * frac, 6);
+  if (full) {
+    ctx.fillStyle = '#fff3b0';
     ctx.font = 'bold 11px system-ui, sans-serif';
-    ctx.textAlign = right ? 'right' : 'left';
-    ctx.fillText(ready ? 'BLAST READY' : 'METER', right ? x + 220 : x, y - 8);
-    ctx.restore();
+    ctx.textAlign = facing > 0 ? 'left' : 'right';
+    ctx.fillText('BLAST READY', facing > 0 ? x : x + w, y + 20);
   }
+}
 
-  drawAnnounce(ctx, match, now) {
-    if (!match.announce) return;
-    ctx.save();
+function drawHud(ctx, match) {
+  ctx.textBaseline = 'alphabetic';
+  // Names.
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffb347';
+  ctx.fillText('KIRA', 40, 44);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#9fd8ff';
+  ctx.fillText('NOKK', VIEW_W - 40, 44);
+  ctx.font = '13px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.textAlign = 'left';
+  ctx.fillText('the Ember Fox', 40, 62);
+  ctx.textAlign = 'right';
+  ctx.fillText('the Frost Wolf', VIEW_W - 40, 62);
+
+  // The ghost bar eases toward the real health, a little every frame.
+  shownHp.p1 += (match.p1.hp - shownHp.p1) * 0.06;
+  shownHp.p2 += (match.p2.hp - shownHp.p2) * 0.06;
+  if (Math.abs(shownHp.p1 - match.p1.hp) < 0.4) shownHp.p1 = match.p1.hp;
+  if (Math.abs(shownHp.p2 - match.p2.hp) < 0.4) shownHp.p2 = match.p2.hp;
+  healthBar(ctx, 40, 70, 480, match.p1.hp, shownHp.p1, 1, '#ff5a1f');
+  healthBar(ctx, VIEW_W - 520, 70, 480, match.p2.hp, shownHp.p2, -1, '#4f9be0');
+  meterBar(ctx, 40, 100, 200, match.p1.meter, 1);
+  meterBar(ctx, VIEW_W - 240, 100, 200, match.p2.meter, -1);
+
+  // Timer in the middle.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.beginPath();
+  ctx.arc(VIEW_W / 2, 82, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(Math.ceil(Math.max(0, match.timer))), VIEW_W / 2, 93);
+
+  // Round pips.
+  for (let i = 0; i < 2; i += 1) {
+    ctx.fillStyle = i < match.p1.wins ? '#ffd23e' : 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.arc(560 + i * 18, 132, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = i < match.p2.wins ? '#ffd23e' : 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.arc(VIEW_W - 560 - i * 18, 132, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function bigText(ctx, text, y, size, color, glow) {
+  ctx.font = `bold ${size}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 26;
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(text, VIEW_W / 2, y);
+  ctx.shadowBlur = 0;
+}
+
+function drawOverlays(ctx, match, t) {
+  if (match.phase === 'title') {
+    ctx.fillStyle = 'rgba(10, 4, 20, 0.45)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    bigText(ctx, 'EMBER CLASH', 250, 92, '#ffb347', '#ff5a1f');
+    ctx.font = 'bold 24px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const pulse = 1 + Math.sin(now * 6) * 0.03;
-    ctx.translate(VIEW_W / 2, 250);
-    ctx.scale(pulse, pulse);
-    ctx.font = 'bold 84px system-ui, sans-serif';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = match.phase === PHASE.ROUND_END ? '#ff5a4e' : '#ffd23f';
-    ctx.fillText(match.announce, 0, 0);
-    ctx.restore();
-    if (match.announceSub) {
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.font = '20px system-ui, sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-      ctx.shadowBlur = 8;
-      ctx.fillText(match.announceSub, VIEW_W / 2, 292);
-      ctx.restore();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('KIRA the Ember Fox  vs  NOKK the Frost Wolf', VIEW_W / 2, 300);
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillText('Best of three rounds  ·  60 seconds  ·  first to two round wins takes the match', VIEW_W / 2, 336);
+    const pulse = 0.65 + 0.35 * Math.sin(t * 3);
+    ctx.globalAlpha = pulse;
+    bigText(ctx, 'PRESS ENTER OR CLICK FIGHT', 420, 34, '#ffffff', '#ffb347');
+    ctx.globalAlpha = 1;
+    ctx.font = '17px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fillText('P1 — A/D move · W jump · S block · F punch · G kick · H ember blast', VIEW_W / 2, 480);
+    ctx.fillText('P2 — ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; frost blast', VIEW_W / 2, 508);
+    ctx.fillText('P pause · R restart · M mute', VIEW_W / 2, 536);
+    return;
+  }
+  if (match.phase === 'intro' || match.banner) {
+    if (match.banner) {
+      const scale = match.banner === 'FIGHT!' ? 1.15 : 1;
+      bigText(ctx, match.banner, 330, Math.round(64 * scale), match.banner === 'K.O.!' ? '#ff3b30' : '#ffffff', '#ff8c2e');
     }
   }
-
-  drawTitle(ctx, match, now) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 6, 18, 0.62)';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd23f';
-    ctx.font = 'bold 92px system-ui, sans-serif';
-    ctx.shadowColor = '#ff7a2f';
-    ctx.shadowBlur = 34;
-    ctx.fillText('EMBER CLASH', VIEW_W / 2, 200);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '24px system-ui, sans-serif';
-    ctx.fillText('A two-player fighting game — one keyboard, one arena', VIEW_W / 2, 246);
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillStyle = '#ffb347';
-    ctx.fillText('KIRA · the Ember Fox', VIEW_W / 2 - 260, 310);
-    ctx.fillStyle = '#7fe7ff';
-    ctx.fillText('NOKK · the Frost Wolf', VIEW_W / 2 + 260, 310);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '17px system-ui, sans-serif';
-    ctx.fillText('Player 1 — A / D move · W jump · S block · F punch · G kick · H ember blast', VIEW_W / 2, 360);
-    ctx.fillText('Player 2 — ← / → move · ↑ jump · ↓ block · K punch · L kick · ; frost blast', VIEW_W / 2, 388);
-    ctx.fillText('Best of three rounds · 60 seconds a round · Block to chip away nothing, fill your meter, unleash the blast', VIEW_W / 2, 416);
-    // Start button.
-    const bx = VIEW_W / 2 - 130;
-    const by = 452;
-    const glow = 0.6 + Math.sin(now * 4) * 0.4;
-    ctx.save();
-    ctx.shadowColor = '#ff7a2f';
-    ctx.shadowBlur = 20 * glow;
-    ctx.fillStyle = '#e8542f';
-    roundRect(ctx, bx, by, 260, 62, 12);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 26px system-ui, sans-serif';
-    ctx.fillText('▶  FIGHT', VIEW_W / 2, by + 41);
-    ctx.font = '14px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.fillText('Press Enter or click FIGHT — P pause · R restart · M mute', VIEW_W / 2, by + 92);
-    ctx.restore();
+  if (match.phase === 'roundEnd' && match.banner === 'DRAW') {
+    bigText(ctx, 'DRAW — FIGHT AGAIN', 330, 56, '#ffffff', '#9fd8ff');
   }
-
-  drawMatchEnd(ctx, match, now) {
-    if (!match.winner) return;
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 6, 18, 0.55)';
+  if (match.phase === 'matchEnd' && match.winner) {
+    ctx.fillStyle = 'rgba(10, 4, 20, 0.5)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = match.winner.def.accent;
-    ctx.font = 'bold 76px system-ui, sans-serif';
-    ctx.shadowColor = match.winner.def.accent;
-    ctx.shadowBlur = 30;
-    ctx.fillText(match.announce, VIEW_W / 2, 260);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffffff';
+    bigText(ctx, `${match.winner.name} WINS`, 300, 72, '#ffd23e', '#ff8c2e');
     ctx.font = '22px system-ui, sans-serif';
-    ctx.fillText(match.announceSub, VIEW_W / 2, 306);
-    ctx.font = '18px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${match.winner.name} ${match.winner.title} takes the match ${Math.max(match.p1.wins, match.p2.wins)}–${Math.min(match.p1.wins, match.p2.wins)}.`, VIEW_W / 2, 350);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.fillText('Press R for a rematch — same fighters, fresh rounds', VIEW_W / 2, 350);
-    ctx.restore();
+    ctx.fillText('Press R to fight again', VIEW_W / 2, 390);
   }
+}
+
+export function render(ctx, match, t) {
+  ctx.save();
+  if (match.shake > 0) {
+    const s = match.shake;
+    ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+  }
+  drawBackground(ctx, match, t);
+  drawParticles(ctx, match);
+  drawFighter(ctx, match.p2, t);
+  drawFighter(ctx, match.p1, t);
+  drawProjectiles(ctx, match);
+  drawSparks(ctx, match);
+  ctx.restore();
+  drawHud(ctx, match);
+  drawOverlays(ctx, match, t);
 }
