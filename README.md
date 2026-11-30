@@ -5,14 +5,14 @@
 [![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/4Quaranz/best-two-player-fighting-game-20261129-1200/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 
 An original two-player fighting game that runs offline in a desktop browser
-from static files — no network requests, no libraries, no copied art. KIRA
-the Ember Fox meets NOKK the Frost Wolf on a torch-lit cliff at dusk: two
-fighters on one screen, health bars, a 60-second timer, best of three
-rounds, and a round that always ends with a winner.
+from its own static files — no network, no libraries, no borrowed art. KIRA
+the Ember Fox fights NOKK the Frost Wolf on a torch-lit cliff at dusk: two
+fighters on one screen, health bars, a 60-second timer, best-of-three
+rounds, and every round ends with a winner.
 
 ## How to play
 
-One keyboard, two fighters. Open `game/index.html` (or serve `game/` with
+One keyboard, two fighters. Open `game/index.html` (or serve `game/` from
 any static server) and press Enter or click FIGHT.
 
 - **Player 1 — KIRA:** A / D move, W jump, S block, F punch, G kick,
@@ -26,13 +26,14 @@ any static server) and press Enter or click FIGHT.
 - **Punch** — fast, short reach (66 px), 6 damage.
 - **Kick** — slower, long reach (96 px), 10 damage and real knockback.
 - **Jump kick** — press kick in the air, 8 damage.
-- **Block** — hold back: blocked hits chip for 1 damage and build meter.
+- **Block** — hold your block key: blocked hits chip for 1 damage and build
+  meter for both fighters.
 - **Blast** — at a full meter, throw a fireball / frostbolt for 12 damage;
   it can be blocked. Meter builds when you land hits and when you take them.
-- **Rounds** — 100 health each, 60 seconds on the clock. A KO or the higher
-  health at time-up takes the round; first to two rounds wins the match.
-  Hits land with hitstun, knockback, screen shake and sparks; the loser
-  goes down in a slow-motion KO.
+- **Rounds** — 100 health each, 60 seconds on the clock. A KO, or the
+  higher health at time-up, takes the round; first to two rounds wins the
+  match. Landed hits freeze the action for a beat, shake the screen, and
+  throw sparks; the loser goes down in a slow-motion KO.
 
 ## Sound and art
 
