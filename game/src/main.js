@@ -1,102 +1,104 @@
-// Ember Clash — entry point: the loop, the state machine around the match
-// (title, intro, fight, round end, match end), the shared keys, and the
-// play-test hook (window.__emberClash) that reports the live state.
-import { FIGHTERS, PHASE } from './config.js';
-import { Input } from './input.js';
-import { Match } from './world.js';
-import { Renderer } from './render.js';
-import { SoundBank } from './audio.js';
+// Ember Clash — boot and the main loop.
+// Owns the canvas, the clock, the phase machine and the test hook. The
+// fight itself lives in world.js; this file only drives it every frame.
+import { VIEW_W, VIEW_H } from './config.js';
+import { makeRng } from './random.js';
+import { installKeyboard, endFrame, readFighterInput, readSharedInput, hadGesture } from './input.js';
+import { initAudio, toggleMute, sfx } from './audio.js';
+import { makeMatch, startMatch, updateMatch, snapshot } from './world.js';
+import { render } from './render.js';
 import { applyShot } from './shots.js';
-import { mulberry32 } from './random.js';
 
 const canvas = document.getElementById('game');
-const statusEl = document.getElementById('status');
-const seedParam = Number(new URLSearchParams(window.location.search).get('seed') || 20261129);
-const rng = mulberry32(seedParam);
+const ctx = canvas.getContext('2d');
+const params = new URLSearchParams(window.location.search);
+const seed = Number.parseInt(params.get('seed') || '20261129', 10) || 20261129;
+const shotName = params.get('shot');
+const rng = makeRng(seed);
 
-const input = new Input();
-input.attach(canvas);
-const sounds = new SoundBank();
-const renderer = new Renderer(canvas);
-renderer.resize();
-window.addEventListener('resize', () => renderer.resize());
-
-const match = new Match([FIGHTERS.kira, FIGHTERS.nokk], rng);
-const staged = applyShot(match, sounds);
+const match = makeMatch();
 let paused = false;
-let lastStatus = '';
+let lastNow = performance.now();
 
-window.__emberClash = {
-  match,
-  snapshot: () => match.snapshot(),
-  staged,
-  version: 'ember-clash-1.0.0',
-};
+installKeyboard();
 
-function setStatus(text) {
-  if (text !== lastStatus) {
-    lastStatus = text;
-    statusEl.textContent = text;
-  }
+function startFromTitle() {
+  initAudio();
+  startMatch(match);
 }
 
-function startFight() {
-  sounds.ensure();
-  match.startMatch();
-  setStatus('Round 1. Kira versus Nokk. Fight!');
-}
+canvas.addEventListener('pointerdown', () => {
+  initAudio();
+  if (match.phase === 'title') startFromTitle();
+});
 
-let last = performance.now();
-let nowSec = 0;
+function frame(now) {
+  const rawDt = (now - lastNow) / 1000;
+  lastNow = now;
+  const dt = Math.min(0.05, Math.max(0, rawDt));
+  const t = now / 1000;
 
-function frame(nowMs) {
-  const rawDt = Math.min(0.05, (nowMs - last) / 1000 || 0.016);
-  last = nowMs;
-  nowSec = nowMs / 1000;
+  if (hadGesture()) initAudio();
 
-  if (input.wasPressed('KeyM')) {
-    const muted = sounds.toggleMute();
-    setStatus(muted ? 'Sound muted.' : 'Sound on.');
-  }
-  if (input.wasPressed('KeyP') && match.phase === PHASE.FIGHT) {
-    paused = !paused;
-    setStatus(paused ? 'Paused. Press P to resume.' : 'Fight!');
-  }
-  if (input.wasPressed('KeyR') && match.phase !== PHASE.TITLE) {
+  const shared = readSharedInput();
+  if (shared.mute) toggleMute();
+  if (shared.restart && match.phase !== 'title') {
+    match.phase = 'title';
+    match.phaseTime = 0;
+    match.winner = null;
+    match.p1.wins = 0;
+    match.p2.wins = 0;
+    match.banner = '';
     paused = false;
-    startFight();
   }
-  if (input.wasPressed('Enter') && match.phase === PHASE.TITLE) {
-    startFight();
-  }
-  if (match.phase === PHASE.TITLE && input.click) {
-    const scaleX = window.innerWidth / 1280;
-    const scaleY = window.innerHeight / 720;
-    const cx = input.click.x / scaleX;
-    const cy = input.click.y / scaleY;
-    if (cx >= 510 && cx <= 770 && cy >= 452 && cy <= 514) startFight();
-  }
-  if (input.down.size > 0) sounds.ensure();
+  if (shared.start && match.phase === 'title') startFromTitle();
+  if (shared.start && match.phase === 'matchEnd') startFromTitle();
+  if (shared.pause && (match.phase === 'fight' || match.phase === 'intro')) paused = !paused;
 
   if (!paused) {
-    const pads = {
-      p1: input.player('p1'),
-      p2: input.player('p2'),
-    };
-    match.update(rawDt, pads, sounds);
+    // Ambient embers drift up from the two braziers, all game long.
+    if (Math.random() < dt * 14) {
+      const brazierX = rng.pick([110, VIEW_W - 110]);
+      match.particles.push({
+        x: brazierX + (Math.random() - 0.5) * 36,
+        y: 548 + Math.random() * 8,
+        vx: (Math.random() - 0.5) * 24,
+        vy: -34 - Math.random() * 46,
+        life: 1.4 + Math.random() * 1.2,
+        maxLife: 2.6,
+        size: 2 + Math.random() * 3,
+        kind: 'ember',
+      });
+    }
+    const input1 = readFighterInput('p1');
+    const input2 = readFighterInput('p2');
+    updateMatch(match, input1, input2, dt, sfx);
   }
-  renderer.draw(match, nowSec);
+  render(ctx, match, t);
 
-  if (match.phase === PHASE.FIGHT) {
-    setStatus(`Round ${match.round}. Kira ${Math.max(0, Math.round(match.p1.hp))} health, Nokk ${Math.max(0, Math.round(match.p2.hp))} health, ${Math.ceil(match.timer)} seconds left.`);
-  } else if (match.phase === PHASE.MATCH_END && match.winner) {
-    setStatus(`${match.winner.def.name} wins the match. Press R for a rematch.`);
-  } else if (match.phase === PHASE.TITLE) {
-    setStatus('Ember Clash. Two-player fighting game. Press Enter or click Fight to start.');
+  if (paused) {
+    ctx.fillStyle = 'rgba(10, 4, 20, 0.55)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.font = 'bold 56px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('PAUSED', VIEW_W / 2, 360);
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.fillText('Press P to resume', VIEW_W / 2, 400);
   }
 
-  input.endFrame();
+  endFrame();
   requestAnimationFrame(frame);
 }
+
+// A staged screenshot: freeze one dramatic moment of the fight.
+if (shotName) applyShot(match, shotName, seed);
+
+// The hook the play-test drives: a live snapshot and the live match.
+window.__emberClash = {
+  version: 'ember-clash-v2',
+  snapshot: () => snapshot(match),
+  match,
+};
 
 requestAnimationFrame(frame);
