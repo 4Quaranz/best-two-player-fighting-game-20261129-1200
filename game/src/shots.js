@@ -1,85 +1,128 @@
-// Ember Clash — staged scenes for the entry's screenshots, driven by the
-// page's query string (?shot=start|fight|ko&seed=N). Each scene poses the
-// real game — same fighters, same renderer, no composited art — so the
-// screenshots are true renders of the game's own code.
-import { PHASE } from './config.js';
+// Ember Clash — staged screenshots.
+// ?shot=start stages the title, ?shot=fight a mid-fight exchange, ?shot=blast
+// a fireball in flight, ?shot=ko the loser on the cliff floor. Each scene is
+// built from the same match objects the live game uses, then frozen so the
+// camera catches exactly that moment.
+import { GROUND_Y, MAX_HP } from './config.js';
+import { makeRng } from './random.js';
 
-export function applyShot(match, sounds) {
-  const params = new URLSearchParams(window.location.search);
-  const shot = params.get('shot');
-  if (!shot) return false;
-  if (shot === 'start') {
-    match.phase = PHASE.TITLE;
-    return true;
+function poseFighter(f, x, hp, meter, wins, state, stateTime) {
+  f.x = x;
+  f.y = GROUND_Y;
+  f.hp = hp;
+  f.meter = meter;
+  f.wins = wins;
+  f.state = state;
+  f.stateTime = stateTime;
+  f.vx = 0;
+  f.vy = 0;
+  f.grounded = true;
+  f.attack = null;
+  f.blocking = state === 'block';
+  f.flash = 0;
+}
+
+export function applyShot(match, name, seed) {
+  const rng = makeRng(seed * 31 + 7);
+  match.shotName = name;
+  match.frozen = true;
+  match.time = 1.2;
+  match.banner = '';
+  match.projectiles = [];
+  match.sparks = [];
+  match.particles = [];
+
+  // A few embers already in the air so the stage feels alive.
+  for (let i = 0; i < 14; i += 1) {
+    const brazierX = rng.pick([110, 1170]);
+    match.particles.push({
+      x: brazierX + rng.range(-30, 30),
+      y: rng.range(420, 560),
+      vx: rng.range(-12, 12),
+      vy: rng.range(-50, -20),
+      life: rng.range(0.8, 2.2),
+      maxLife: 2.6,
+      size: rng.range(2, 5),
+      kind: 'ember',
+    });
   }
-  if (shot === 'fight') {
-    match.startMatch();
+
+  if (name === 'start') {
+    match.phase = 'title';
+    poseFighter(match.p1, 360, MAX_HP, 0, 0, 'idle', 0);
+    poseFighter(match.p2, 920, MAX_HP, 0, 0, 'idle', 0);
+    match.timer = 60;
+    match.round = 1;
+    return;
+  }
+
+  if (name === 'fight') {
     match.phase = 'fight';
-    match.phaseT = 0;
-    match.announce = '';
-    match.p1.x = 500;
-    match.p2.x = 780;
-    match.p1.hp = 68;
-    match.p1.hpShown = 68;
-    match.p2.hp = 82;
-    match.p2.hpShown = 82;
-    match.p1.meter = 64;
-    match.p2.meter = 91;
-    match.p1.state = 'attack';
-    match.p1.move = 'kick';
-    match.p1.moveT = 0.16;
-    match.p2.state = 'block';
-    match.p2.blocking = true;
-    match.p1.facing = 1;
-    match.p2.facing = -1;
-    match.stagedFreeze = true;
-    match.burst(640, 520, '#ffd23f', 16, 300);
-    match.burst(700, 480, '#7fe7ff', 10, 220);
-    return true;
+    match.round = 1;
+    match.timer = 47.3;
+    poseFighter(match.p1, 560, 72, 64, 0, 'punch', 0.05);
+    match.p1.attack = { kind: 'punch', t: 0.05, startup: 0.06, active: 0.07, recover: 0.15 };
+    poseFighter(match.p2, 700, 68, 41, 0, 'hit', 0.08);
+    match.p2.flash = 0.12;
+    match.totalHits = 5;
+    for (let i = 0; i < 12; i += 1) {
+      const angle = rng.range(0, Math.PI * 2);
+      match.sparks.push({
+        x: 640 + Math.cos(angle) * rng.range(4, 26),
+        y: 548 + Math.sin(angle) * rng.range(4, 20),
+        vx: Math.cos(angle) * rng.range(80, 260),
+        vy: Math.sin(angle) * rng.range(40, 200) - 60,
+        life: 0.3,
+        maxLife: 0.42,
+        color: '#ffd23e',
+        size: rng.range(2, 5),
+      });
+    }
+    return;
   }
-  if (shot === 'ko') {
-    match.startMatch();
+
+  if (name === 'blast') {
+    match.phase = 'fight';
+    match.round = 2;
+    match.timer = 31.8;
+    poseFighter(match.p1, 470, 58, 0, 1, 'blast', 0.12);
+    match.p1.attack = { kind: 'blast', t: 0.12, startup: 0.05, active: 0.05, recover: 0.3 };
+    poseFighter(match.p2, 830, 64, 88, 0, 'block', 0.1);
+    match.projectiles.push({
+      x: 660,
+      y: GROUND_Y - 74,
+      vx: 900,
+      owner: 'p1',
+      kind: 'ember',
+      radius: 15,
+      dead: false,
+    });
+    match.totalHits = 9;
+    return;
+  }
+
+  if (name === 'ko') {
     match.phase = 'roundEnd';
-    match.phaseT = 1.2;
-    match.p1.x = 560;
-    match.p2.x = 760;
-    match.p2.hp = 0;
-    match.p2.hpShown = 0;
-    match.p2.state = 'ko';
-    match.p1.hp = 41;
-    match.p1.hpShown = 41;
-    match.p1.meter = 22;
-    match.p1.wins = 1;
-    match.announce = 'K.O.!';
-    match.announceSub = 'KIRA takes round 1';
-    match.roundWinner = match.p1;
-    match.stagedFreeze = true;
-    match.burst(760, 540, '#ffd23f', 22, 380);
-    return true;
+    match.round = 2;
+    match.timer = 12.4;
+    match.banner = 'K.O.!';
+    match.bannerTime = 0.4;
+    poseFighter(match.p1, 560, 81, 32, 1, 'win', 0.5);
+    poseFighter(match.p2, 760, 0, 12, 0, 'ko', 0.9);
+    match.winner = null;
+    match.totalHits = 17;
+    for (let i = 0; i < 16; i += 1) {
+      const angle = rng.range(0, Math.PI * 2);
+      match.sparks.push({
+        x: 760 + Math.cos(angle) * rng.range(10, 60),
+        y: 590 + Math.sin(angle) * rng.range(4, 24),
+        vx: Math.cos(angle) * rng.range(60, 220),
+        vy: -Math.abs(Math.sin(angle)) * rng.range(40, 160),
+        life: 0.35,
+        maxLife: 0.42,
+        color: i % 2 ? '#ffd23e' : '#ff8c2e',
+        size: rng.range(2, 5),
+      });
+    }
   }
-  if (shot === 'blast') {
-    match.startMatch();
-    match.phase = 'fight';
-    match.phaseT = 0;
-    match.announce = '';
-    match.p1.x = 420;
-    match.p2.x = 820;
-    match.p1.hp = 74;
-    match.p1.hpShown = 74;
-    match.p2.hp = 90;
-    match.p2.hpShown = 90;
-    match.p1.meter = 0;
-    match.p2.meter = 30;
-    match.spawnBlast(match.p1);
-    match.projectiles[0].x = 640;
-    match.p1.state = 'attack';
-    match.p1.move = 'blast';
-    match.p1.moveT = 0.2;
-    match.p1.moveHit = true;
-    match.p2.state = 'block';
-    match.p2.blocking = true;
-    match.stagedFreeze = true;
-    return true;
-  }
-  return false;
 }
