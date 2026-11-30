@@ -1,60 +1,76 @@
-// Ember Clash — shared constants for the arena, the fighters and every move.
-// One screen, two fighters, best of three rounds, 60 seconds a round.
+// Ember Clash — shared tuning constants.
+// One keyboard, two fighters, one cliff at dusk. Everything the fight
+// balances on lives here so the other modules stay small and honest.
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
-export const FLOOR_Y = 612;
-export const GRAVITY = 2100;
+export const GROUND_Y = 620;
+export const GRAVITY = 2400;
 export const WALK_SPEED = 300;
-export const JUMP_SPEED = 820;
-export const ROUND_TIME = 60;
-export const ROUNDS_TO_WIN = 2;
+export const JUMP_SPEED = -820;
+export const FIGHTER_W = 64;
+export const FIGHTER_H = 112;
 export const MAX_HP = 100;
-export const MAX_METER = 100;
+export const ROUND_SECONDS = 60;
+export const ROUNDS_TO_WIN = 2;
 
-// A move: windup / active / recover in seconds, reach in px, damage, pushback.
-export const MOVES = {
-  punch: { windup: 0.07, active: 0.09, recover: 0.14, reach: 66, damage: 6, push: 130, height: 34, meter: 9 },
-  kick: { windup: 0.13, active: 0.11, recover: 0.22, reach: 96, damage: 10, push: 260, height: 30, meter: 13 },
-  airKick: { windup: 0.0, active: 0.22, recover: 0.12, reach: 84, damage: 8, push: 220, height: 30, meter: 11 },
-  blast: { windup: 0.16, active: 0.08, recover: 0.30, reach: 70, damage: 4, push: 120, height: 30, meter: 0 },
-};
+// How far a fist or a boot reaches, measured from the attacker's front edge.
+export const PUNCH_RANGE = 66;
+export const KICK_RANGE = 96;
+export const AIR_KICK_RANGE = 80;
+export const PUNCH_DAMAGE = 6;
+export const KICK_DAMAGE = 10;
+export const AIR_KICK_DAMAGE = 8;
+export const BLAST_DAMAGE = 12;
+export const BLOCK_CHIP = 1;
+export const BLAST_BLOCK_CHIP = 2;
+export const BLAST_SPEED = 900;
+export const BLAST_COST = 100;
 
-export const PROJECTILE = { speed: 620, damage: 12, radius: 16, life: 1.6 };
+// Meter: landing a hit pays the most, eating one still pays something.
+export const METER_ON_LAND = 8;
+export const METER_ON_TAKEN = 5;
+export const METER_ON_BLOCKED_HIT = 2;
+export const METER_ON_BLOCKING = 3;
 
-export const PHASE = {
-  TITLE: 'title',
-  INTRO: 'intro',
-  FIGHT: 'fight',
-  ROUND_END: 'roundEnd',
-  MATCH_END: 'matchEnd',
-};
+// Freeze frames and shake: a landed hit stops the world for a beat.
+export const HITSTOP_PUNCH = 0.055;
+export const HITSTOP_KICK = 0.085;
+export const HITSTOP_BLAST = 0.09;
+export const HITSTUN_PUNCH = 0.22;
+export const HITSTUN_KICK = 0.34;
+export const HITSTUN_BLAST = 0.38;
+export const BLOCKSTUN = 0.14;
+export const KNOCKBACK_PUNCH = 16;
+export const KNOCKBACK_KICK = 36;
+export const KNOCKBACK_BLAST = 26;
 
+// Attack timing: startup, active, recovery — all in seconds.
+export const PUNCH_TIME = { startup: 0.06, active: 0.07, recover: 0.15 };
+export const KICK_TIME = { startup: 0.12, active: 0.09, recover: 0.23 };
+export const AIR_KICK_TIME = { startup: 0.08, active: 0.12, recover: 0.18 };
+
+// Where the fighters stand when a round opens.
+export const P1_START_X = 360;
+export const P2_START_X = 920;
+
+// The two fighters: names, colours, and the keys that drive them.
 export const FIGHTERS = {
-  kira: {
-    id: 'kira',
+  p1: {
     name: 'KIRA',
     title: 'the Ember Fox',
-    body: '#e8542f',
-    dark: '#8f2a12',
-    light: '#ffb347',
-    accent: '#ffd23f',
-    ear: 'fox',
-    tail: 'fox',
+    fur: '#ff7a1a',
+    furDark: '#c33d0e',
+    belly: '#ffd9a0',
+    accent: '#ffb347',
+    keys: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', punch: 'KeyF', kick: 'KeyG', blast: 'KeyH' },
   },
-  nokk: {
-    id: 'nokk',
+  p2: {
     name: 'NOKK',
     title: 'the Frost Wolf',
-    body: '#3f8fd2',
-    dark: '#1d4e89',
-    light: '#a8d8ff',
-    accent: '#7fe7ff',
-    ear: 'wolf',
-    tail: 'wolf',
+    fur: '#7fa8d9',
+    furDark: '#33507a',
+    belly: '#dfe9f5',
+    accent: '#9fd8ff',
+    keys: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', punch: 'KeyK', kick: 'KeyL', blast: 'Semicolon' },
   },
-};
-
-export const CONTROLS = {
-  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', punch: 'KeyF', kick: 'KeyG', blast: 'KeyH' },
-  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', punch: 'KeyK', kick: 'KeyL', blast: 'Semicolon' },
 };
