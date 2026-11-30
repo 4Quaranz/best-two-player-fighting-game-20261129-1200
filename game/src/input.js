@@ -1,70 +1,68 @@
-// Ember Clash — keyboard state for both players plus the shared keys
-// (pause, restart, mute, start) and a click position for the title button.
-import { CONTROLS } from './config.js';
+// Ember Clash — keyboard input.
+// Holds the live key state and remembers fresh presses for one frame, so a
+// punch fires once per tap and a held key never auto-fires an attack.
+import { FIGHTERS } from './config.js';
 
-export class Input {
-  constructor() {
-    this.down = new Set();
-    this.pressed = new Set();
-    this.click = null;
-    this.onKeyDown = (event) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
-        event.preventDefault();
-      }
-      if (!event.repeat) this.pressed.add(event.code);
-      this.down.add(event.code);
-    };
-    this.onKeyUp = (event) => {
-      this.down.delete(event.code);
-    };
-    this.onMouseDown = (event) => {
-      const rect = event.target.getBoundingClientRect();
-      this.click = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    };
-    this.onBlur = () => {
-      this.down.clear();
-      this.pressed.clear();
-    };
-  }
+const held = new Set();
+const fresh = new Set();
+let anyGesture = false;
 
-  attach(canvas) {
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('blur', this.onBlur);
-    canvas.addEventListener('mousedown', this.onMouseDown);
-  }
+export function installKeyboard() {
+  window.addEventListener('keydown', (event) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) {
+      event.preventDefault();
+    }
+    anyGesture = true;
+    if (event.repeat) return;
+    held.add(event.code);
+    fresh.add(event.code);
+  });
+  window.addEventListener('keyup', (event) => {
+    held.delete(event.code);
+  });
+  window.addEventListener('blur', () => {
+    held.clear();
+    fresh.clear();
+  });
+}
 
-  detach(canvas) {
-    window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('keyup', this.onKeyUp);
-    window.removeEventListener('blur', this.onBlur);
-    canvas.removeEventListener('mousedown', this.onMouseDown);
-  }
+export function endFrame() {
+  fresh.clear();
+}
 
-  held(code) {
-    return this.down.has(code);
-  }
+export function isDown(code) {
+  return held.has(code);
+}
 
-  wasPressed(code) {
-    return this.pressed.has(code);
-  }
+export function wasPressed(code) {
+  return fresh.has(code);
+}
 
-  // Per-player view: movement, block and attack edges for one side.
-  player(side) {
-    const map = CONTROLS[side];
-    return {
-      left: this.held(map.left),
-      right: this.held(map.right),
-      jump: this.wasPressed(map.jump),
-      block: this.held(map.block),
-      punch: this.wasPressed(map.punch),
-      kick: this.wasPressed(map.kick),
-      blast: this.wasPressed(map.blast),
-    };
-  }
+export function hadGesture() {
+  return anyGesture;
+}
 
-  endFrame() {
-    this.pressed.clear();
-    this.click = null;
-  }
+// Per-fighter intent for this frame: walk direction, jump, block, attacks.
+export function readFighterInput(side) {
+  const keys = FIGHTERS[side].keys;
+  let move = 0;
+  if (isDown(keys.left)) move -= 1;
+  if (isDown(keys.right)) move += 1;
+  return {
+    move,
+    jump: wasPressed(keys.jump),
+    block: isDown(keys.block),
+    punch: wasPressed(keys.punch),
+    kick: wasPressed(keys.kick),
+    blast: wasPressed(keys.blast),
+  };
+}
+
+export function readSharedInput() {
+  return {
+    start: wasPressed('Enter'),
+    pause: wasPressed('KeyP'),
+    restart: wasPressed('KeyR'),
+    mute: wasPressed('KeyM'),
+  };
 }
